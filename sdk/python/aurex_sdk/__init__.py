@@ -16,7 +16,7 @@ from .exceptions import (
 )
 from .resilience import ResiliencePolicy
 
-__version__ = "0.5.5"
+__version__ = "0.6.0"
 
 
 def patch_all(client=None):

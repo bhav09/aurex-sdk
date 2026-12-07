@@ -756,7 +756,7 @@
       <a class="brand" href="#overview">
         <img id="brandLogo" src="./assets/logo-white.png" width="26" height="26" alt="Aurex logo" style="display:block;object-fit:contain;" />
         <span>Aurex SDK</span>
-        <span class="brand-version">v0.5.5 · MIT</span>
+        <span class="brand-version">v0.6.0 · MIT</span>
       </a>
       <div class="topbar-actions">
         <a class="nav-pill" href="https://pypi.org/project/aurex-sdk/" target="_blank" rel="noopener noreferrer">PyPI</a>
@@ -781,7 +781,9 @@
       <a href="#how-it-works">3-Stage Call Lifecycle</a>
       <a href="#quickstart">How to Use It</a>
       <a href="#multi-provider">Multi-Provider Snippet</a>
+      <a href="#any-provider">Any Provider</a>
       <a href="#ai-assistants">llms.txt &amp; AI Agents</a>
+      <a href="#ship-safely">Lint, PR Bot &amp; Audit</a>
       <a href="#benchmarks">Open-Source Benchmarks</a>
       <a href="#configuration">Config &amp; Providers</a>
       <a href="#privacy">Data &amp; Zero-PII Model</a>
@@ -1183,6 +1185,61 @@ await auditor.flushAndWait();</code></pre>
         </div>
       </section>
 
+      <section id="any-provider">
+        <h2>Works With Any AI Provider (No New Wrapper Needed)</h2>
+        <div class="prose-measure">
+          <p>
+            Most teams use more than one model host, and some use a private company gateway. Aurex handles all of them in two ways. You can use both at once.
+          </p>
+          <ol>
+            <li><strong>Official client (OpenAI, Anthropic, Google, LiteLLM, Ollama, Hugging Face):</strong> <code>patch_all(auditor)</code> is enough. Aurex patches the client you already have.</li>
+            <li><strong>Raw HTTP, a community wrapper, or a private gateway:</strong> turn on the <em>universal transport</em>. Aurex watches outgoing HTTP, works out the request format, and guards it. This covers Groq, OpenRouter, NVIDIA NIM, watsonx, Together, Fireworks, vLLM, Bedrock Converse and anything that looks like chat messages.</li>
+          </ol>
+          <p>
+            <strong>How does Aurex know each provider&apos;s format?</strong> A small data file called <code>dialects.json</code> says where the model name, messages, tools and token counts sit for each API family. A new provider is one new JSON entry, not new code. Nothing is counted twice, because calls from SDKs that Aurex already patches are skipped. If Aurex cannot read a request, it lets the request through.
+          </p>
+        </div>
+
+        <div class="code-panel" data-codegroup="anyprov">
+          <div class="code-bar">
+            <div class="lang-tabs" role="tablist" aria-label="Universal transport snippets">
+              <button class="lang-tab" role="tab" aria-selected="true" data-lang="py" type="button">Python</button>
+              <button class="lang-tab" role="tab" aria-selected="false" data-lang="node" type="button">Node.js</button>
+              <button class="lang-tab" role="tab" aria-selected="false" data-lang="dialect" type="button">Add a Provider (JSON)</button>
+            </div>
+            <button class="copy-btn" data-copy-group="anyprov" type="button">Copy snippet</button>
+          </div>
+          <pre data-pane="py"><code>from aurex_sdk import AurexAuditor, AurexConfig, patch_all
+
+auditor = AurexAuditor(AurexConfig(
+    universal_transport=True,   # or set AUREX_UNIVERSAL=1
+    enable_loop_guard=True,
+    budget_guard={"max_cost_per_session": 1.50, "on_budget_exceeded": "throw"},
+))
+patch_all(auditor)  # official clients + any raw httpx / requests call to any LLM API</code></pre>
+          <pre data-pane="node" hidden><code>import { AurexAuditor } from "aurex-sdk";
+
+const auditor = AurexAuditor.getInstance({
+  universalTransport: true,   // or set AUREX_UNIVERSAL=1
+  enableLoopGuard: true,
+  budgetGuard: { maxCostPerSession: 1.5, onBudgetExceeded: "throw" },
+});
+await auditor.patchAll();  // wraps global fetch for any LLM API</code></pre>
+          <pre data-pane="dialect" hidden><code># my_dialects.json  (then: export AUREX_DIALECTS_FILE=my_dialects.json)
+{
+  "dialects": [{
+    "id": "acme_llm",
+    "path_regex": "/acme/v2/chat$",
+    "body_keys": ["turns"],
+    "mutable": false,
+    "request":  { "model": "engine", "format": "messages", "messages": "turns" },
+    "response": { "input_tokens": ["meta.tokens_in"], "output_tokens": ["meta.tokens_out"], "text": ["answer"] }
+  }]
+}
+# List what is built in:  aurex dialects</code></pre>
+        </div>
+      </section>
+
       <section id="ai-assistants">
         <h2>Integrate in 30 Seconds Using <code>llms.txt</code> with AI Coding Assistants</h2>
         <div class="prose-measure">
@@ -1207,12 +1264,59 @@ await auditor.flushAndWait();</code></pre>
           <pre data-pane="prompt"><code>Read https://raw.githubusercontent.com/bhav09/aurex-sdk/main/llms.txt and integrate aurex-sdk into our existing codebase:
 1. Initialize AurexAuditor once at application startup and call patch_all (plus auditor.instrument(...) if bundled TypeScript). Do NOT rewrite our existing LLM client calls.
 2. Enable enable_loop_guard and set budget_guard caps (max_cost_per_session, max_context_tokens=195000, max_thinking_tokens=4096).
-3. Propagate workflow_id per request/job (via call kwargs or aurex_context / aurexContext), call mark_success on completion, exclude AurexBlocked from retry decorators, and flush on shutdown.</code></pre>
+3. Propagate workflow_id per request/job (via call kwargs or aurex_context / aurexContext), call mark_success on completion, exclude AurexBlocked from retry decorators, and flush on shutdown.
+4. If we call any provider over raw HTTP or a private gateway, set universal_transport=True (Python) or universalTransport: true (Node). Then run `aurex lint .` and fix every finding.</code></pre>
           <pre data-pane="cli" hidden><code># Download llms.txt into your repo for Claude Code, Cursor, Antigravity &amp; Codex
 curl -sL https://raw.githubusercontent.com/bhav09/aurex-sdk/main/llms.txt -o .aurex-llms.txt
 
 # Or run with Claude Code directly from your terminal:
 claude "Read .aurex-llms.txt and integrate aurex-sdk into this repository without rewriting existing LLM calls."</code></pre>
+        </div>
+      </section>
+
+      <section id="ship-safely">
+        <h2>Ship Safely: Lint Your Code, Comment on Pull Requests, Keep an Audit Trail</h2>
+        <div class="prose-measure">
+          <ol>
+            <li><strong>Lint before you commit.</strong> <code>aurex lint .</code> reads Python, TypeScript and JavaScript and finds four cost mistakes, each with a one-line fix: a changing value inside a system prompt (<code>AUREX001</code>), an endless retry loop (<code>AUREX002</code>), a model call with no <code>max_tokens</code> (<code>AUREX003</code>), and a codebase that calls a model but has no Aurex set up (<code>AUREX004</code>).</li>
+            <li><strong>Let your coding agent do it.</strong> The repo ships an agent plugin (<code>.claude-plugin/marketplace.json</code> and <code>plugins/aurex</code>). It tells Claude Code, Cursor, Codex and Antigravity to run the lint while they write LLM code and to add Aurex in two lines.</li>
+            <li><strong>Get a report on every Pull Request.</strong> Use the GitHub Action <code>bhav09/aurex-sdk@main</code>. It posts one comment (updated on every push) with lint results, cost-per-task change against your baseline, and the audit trail.</li>
+            <li><strong>Keep evidence for auditors.</strong> <code>aurex compliance</code> prints spend, every guardrail block (reason code only, never prompt text), a raw-text check, and a SHA-256 chain head that proves the log was not edited. Aurex helps you show control. It is not a certification: see <a href="https://github.com/bhav09/aurex-sdk/blob/main/COMPLIANCE.md">COMPLIANCE.md</a>.</li>
+            <li><strong>Send signals to the dashboards you already pay for.</strong> With <code>otel_export=True</code> each call becomes an OpenTelemetry span using the standard <code>gen_ai.*</code> names plus <code>aurex.cost_usd</code> and <code>aurex.outcome</code>.</li>
+          </ol>
+        </div>
+
+        <div class="code-panel" data-codegroup="ship">
+          <div class="code-bar">
+            <div class="lang-tabs" role="tablist" aria-label="Lint, PR bot and audit snippets">
+              <button class="lang-tab" role="tab" aria-selected="true" data-lang="lint" type="button">Lint &amp; Audit (CLI)</button>
+              <button class="lang-tab" role="tab" aria-selected="false" data-lang="action" type="button">PR Bot (GitHub Action)</button>
+            </div>
+            <button class="copy-btn" data-copy-group="ship" type="button">Copy snippet</button>
+          </div>
+          <pre data-pane="lint"><code>pip install aurex-sdk
+
+aurex lint .                                   # find cost mistakes, with a fix for each
+aurex lint . --fail-on-findings                # fail CI when something is found
+aurex compliance --ledger .aurex/ledger.jsonl --out aurex-report.json
+aurex compliance --ledger .aurex/ledger.jsonl --verify-chain &lt;saved chain_head&gt;</code></pre>
+          <pre data-pane="action" hidden><code># .github/workflows/aurex.yml
+name: Aurex
+on: pull_request
+permissions:
+  contents: read
+  pull-requests: write
+jobs:
+  aurex:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: bhav09/aurex-sdk@main
+        with:
+          paths: "src"
+          ledger: ".aurex/ledger.jsonl"        # optional
+          baseline: ".aurex/baseline.jsonl"    # optional
+          mode: warn                           # or block</code></pre>
         </div>
       </section>
 

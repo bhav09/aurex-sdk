@@ -26,6 +26,7 @@ from aurex_sdk.runtime_guard import (
     strip_aurex_params,
 )
 from aurex_sdk.state_store import resolve_workflow_id
+from aurex_sdk.transport import already_handled
 
 
 def _active(fallback: Any) -> Any:
@@ -940,7 +941,8 @@ def patch_litellm_sdk(auditor: Any, ctx_var: Any) -> None:
             if cached is not None:
                 return cached
             clean_kw = ensure_openai_stream_usage(clean_kw)
-            resp = aud._call_with_resilience(lambda: orig(*args, **clean_kw), provider=prov, workflow_id=wf, model=clean_kw.get("model", "unknown"))
+            with already_handled():
+                resp = aud._call_with_resilience(lambda: orig(*args, **clean_kw), provider=prov, workflow_id=wf, model=clean_kw.get("model", "unknown"))
             if clean_kw.get("stream") is True:
                 return aud._wrap_sync_stream(resp, clean_kw, wf, user_p, sys_p, provider=prov, tags=ex["tags"], quality_score=ex["quality_score"], aurex_meta=ex["extra_metadata"])
             log_litellm_response(aud, clean_kw, resp, workflow_id=wf, tags=ex["tags"], quality_score=ex["quality_score"], aurex_meta=ex["extra_metadata"], ctx=ctx)
@@ -965,7 +967,8 @@ def patch_litellm_sdk(auditor: Any, ctx_var: Any) -> None:
             if cached is not None:
                 return cached
             clean_kw = ensure_openai_stream_usage(clean_kw)
-            resp = await aud._acall_with_resilience(lambda: orig_a(*args, **clean_kw), provider=prov, workflow_id=wf, model=clean_kw.get("model", "unknown"))
+            with already_handled():
+                resp = await aud._acall_with_resilience(lambda: orig_a(*args, **clean_kw), provider=prov, workflow_id=wf, model=clean_kw.get("model", "unknown"))
             if clean_kw.get("stream") is True:
                 return aud._wrap_async_stream(resp, clean_kw, wf, user_p, sys_p, provider=prov, tags=ex["tags"], quality_score=ex["quality_score"], aurex_meta=ex["extra_metadata"])
             log_litellm_response(aud, clean_kw, resp, workflow_id=wf, tags=ex["tags"], quality_score=ex["quality_score"], aurex_meta=ex["extra_metadata"], ctx=ctx)

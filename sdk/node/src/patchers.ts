@@ -2,6 +2,7 @@
  * Modular provider SDK auto-instrumentation adapters for Node.js (both CJS require and ESM import!)
  * with upstream drift diagnostics.
  */
+import { alreadyHandled } from "./transport";
 import fs from "fs";
 import { createRequire } from "module";
 import path from "path";
@@ -712,7 +713,7 @@ export function patchLiteLLMSdk(auditor: any, safeRequire: (id: string) => any, 
       const nextArgs = [...args];
       nextArgs[0] = finalParams;
       const model = String(finalParams.model || "unknown");
-      const resp = await activeAuditor.callWithResilience(() => orig(...nextArgs), { provider: prov, workflowId: wf, model });
+      const resp = await activeAuditor.callWithResilience(() => alreadyHandled(() => orig(...nextArgs)), { provider: prov, workflowId: wf, model });
       if (finalParams.stream) {
         return activeAuditor.wrapStream(resp, finalParams, wf, userPrompt || "", systemPrompt || "", false, ex.tags, ex.qualityScore, prov, ex.extraMetadata);
       }

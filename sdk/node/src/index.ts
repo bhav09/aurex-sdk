@@ -14,6 +14,7 @@ import { jaccardNGramSimilarity } from "./semantic";
 import { fetchRemotePolicies, syncBatchWithRetry } from "./cloud_sync";
 import { emitWarningOnce, prepareLedgerStorage } from "./ledger_utils";
 import { AurexBlocked, AurexBudgetExceeded, AurexProviderDriftError, AurexResilienceExhausted } from "./exceptions";
+import { patchUniversalTransport, unpatchUniversalTransport } from "./transport";
 import { canonicalizeJsonKeys, inspectPreCallShield, shieldReportToMetadata } from "./prefix_shield";
 import {
   MODEL_PRICING,
@@ -130,6 +131,8 @@ export interface AurexConfig {
   enableCompression?: boolean;
   enableLoopGuard?: boolean;
   strictProviderDrift?: boolean;
+  /** Guard ANY provider at the fetch layer (raw REST, community wrappers, private gateways). Opt-in; or AUREX_UNIVERSAL=1. */
+  universalTransport?: boolean;
 }
 
 function resolveCloudEndpoint(config?: AurexConfig): string {
@@ -284,6 +287,7 @@ export class AurexAuditor {
       enableCompression: config?.enableCompression ?? false,
       enableLoopGuard: config?.enableLoopGuard ?? false,
       strictProviderDrift: config?.strictProviderDrift ?? (process.env.AUREX_STRICT_DRIFT === "1"),
+      universalTransport: config?.universalTransport ?? (process.env.AUREX_UNIVERSAL === "1" || process.env.AUREX_UNIVERSAL === "true"),
     };
 
     this.stateStore = buildStateStore(this.config.redisUrl, this.config.redisClient);
@@ -410,6 +414,7 @@ export class AurexAuditor {
       AurexAuditor.instance.shutdown();
       AurexAuditor.instance = null;
     }
+    unpatchUniversalTransport();
   }
 
   private hashText(text?: any): string | undefined {
@@ -612,6 +617,15 @@ export class AurexAuditor {
         span.setAttribute("llm.input_tokens", inputT);
         span.setAttribute("llm.output_tokens", outputT);
         span.setAttribute("llm.cost", cost);
+        // Standard OpenTelemetry GenAI names, so Datadog / Grafana / Langfuse / Arize understand the span.
+        span.setAttribute("gen_ai.system", provider);
+        span.setAttribute("gen_ai.request.model", params.model);
+        span.setAttribute("gen_ai.usage.input_tokens", inputT);
+        span.setAttribute("gen_ai.usage.output_tokens", outputT);
+        span.setAttribute("aurex.cost_usd", cost);
+        span.setAttribute("aurex.cost_type", params.costType || "inference");
+        if (params.outcome) span.setAttribute("aurex.outcome", params.outcome);
+        if (params.errorCode) span.setAttribute("aurex.error_code", params.errorCode);
         if (params.workflowId) {
           span.setAttribute("llm.workflow_id", params.workflowId);
         }
@@ -717,7 +731,52 @@ export class AurexAuditor {
     this.ignoredWorkflows.add(wf);
   }
 
+  /** Stage 1 + 2 checks. Any block (returned or thrown) is also written to the ledger as a zero-cost guard event. */
   public preCallCheck(params: {
+    model: string;
+    prompt?: string;
+    systemPrompt?: any;
+    workflowId?: string;
+    messages?: any[];
+    retryCount?: number;
+    tools?: any;
+    responseFormat?: any;
+    tenantId?: string;
+  }): AurexDecision {
+    let decision: AurexDecision;
+    try {
+      decision = this.preCallCheckImpl(params);
+    } catch (err) {
+      if (err instanceof AurexBlocked || err instanceof AurexBudgetExceeded) {
+        this.recordGuardEvent(params.model, params.workflowId, params.tenantId, err.name, err.message);
+      }
+      throw err;
+    }
+    if (decision && decision.action === "block") {
+      this.recordGuardEvent(params.model, params.workflowId, params.tenantId, "blocked", decision.reason);
+    }
+    return decision;
+  }
+
+  /** Audit trail: WHICH guardrail stopped WHICH call and WHY. Stores no prompt text, only a reason code. */
+  private recordGuardEvent(model: string, workflowId: string | undefined, tenantId: string | undefined, kind: string, reason: string): void {
+    try {
+      const wf = resolveWorkflowId(workflowId, aurexContext.getStore() || {});
+      this.logEvent({
+        model: "aurex-guard",
+        workflowId: wf,
+        outcome: "blocked",
+        costType: "guard_block",
+        errorCode: kind,
+        tags: tenantId ? { tenant_id: tenantId } : undefined,
+        extraMetadata: { blocked_model: model, reason: (reason || "").slice(0, 300) },
+      });
+    } catch {
+      /* audit logging must never break the call */
+    }
+  }
+
+  public preCallCheckImpl(params: {
     model: string;
     prompt?: string;
     systemPrompt?: any;
@@ -1585,7 +1644,14 @@ export class AurexAuditor {
       this.patchGoogle(),
       this.patchOllama(),
       this.patchHuggingFace(),
+      ...(this.config.universalTransport ? [this.patchUniversal()] : []),
     ]);
+  }
+
+  /** Guard ANY provider (raw REST, community wrappers, private gateways) at the fetch layer. */
+  public patchUniversal(): Promise<void> {
+    patchUniversalTransport(this);
+    return Promise.resolve();
   }
 
   public instrument(...targets: any[]): this {

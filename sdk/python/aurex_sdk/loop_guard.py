@@ -128,8 +128,11 @@ class LoopGuard:
             if past["text"] == current_text:
                 return True
 
-        # 2. Semantic matching on non-base64 text using configured similarity threshold
-        if len(state.history) >= 2 and current_NonImageText:
+        # 2. Semantic matching on non-base64 text using configured similarity threshold.
+        # Skipped for tool-call messages: two calls to one tool with DIFFERENT arguments look ~95% alike as text,
+        # but they are progress, not a loop. The exact match above and the argument-aware structural check
+        # in the auditor already catch real repeats (same tool + same arguments).
+        if len(state.history) >= 2 and current_NonImageText and not tc_sigs:
             for past in state.history[-3:]:
                 past_clean = past.get("clean_text") or ""
                 if past_clean:

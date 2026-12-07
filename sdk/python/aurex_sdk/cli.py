@@ -244,6 +244,19 @@ def _build_parser() -> argparse.ArgumentParser:
         p_audit.add_argument("--max-spend-usd", type=float, default=float("inf"))
         p_audit.add_argument("--mode", choices=["warn", "block"], default="warn", help="CI/CD block/fail mode (default: warn)")
 
+    p_lint = sub.add_parser("lint", help="Pre-flight scan of code for cost mistakes (cache-breaking prompts, endless retries, no output cap)")
+    p_lint.add_argument("paths", nargs="*", default=["."])
+    p_lint.add_argument("--json", action="store_true", dest="as_json")
+    p_lint.add_argument("--fail-on-findings", action="store_true")
+
+    p_comp = sub.add_parser("compliance", help="PII-free, tamper-evident audit report from the local ledger")
+    p_comp.add_argument("--ledger", default=".aurex/ledger.jsonl")
+    p_comp.add_argument("--out", default=None, help="Also write the JSON report to this file")
+    p_comp.add_argument("--json", action="store_true", dest="as_json")
+    p_comp.add_argument("--verify-chain", default=None, metavar="HEAD", help="Check the ledger still matches a saved chain_head")
+
+    sub.add_parser("dialects", help="List the provider wire dialects Aurex understands")
+
     p_install = sub.add_parser(
         "install-hook",
         help="Install zero-code auto-instrumentation hook into site-packages",
@@ -278,6 +291,24 @@ def run_cli() -> None:
         sys.exit(cmd_install_hook(args.target))
     if args.command == "uninstall-hook":
         sys.exit(cmd_uninstall_hook(args.target))
+    if args.command == "lint":
+        from aurex_sdk.lint import format_findings, lint_paths
+
+        findings = lint_paths(args.paths)
+        print(format_findings(findings, args.as_json))
+        sys.exit(1 if (findings and args.fail_on_findings) else 0)
+    if args.command == "compliance":
+        from aurex_sdk import __version__
+        from aurex_sdk.compliance import run as run_compliance
+
+        sys.exit(run_compliance(args.ledger, args.out, args.as_json, args.verify_chain, __version__))
+    if args.command == "dialects":
+        from aurex_sdk.dialects import load_catalog
+
+        for d in load_catalog()["dialects"]:
+            print(f"{d['id']:26} path~ {d['path_regex']}")
+        print(f"{'generic_messages':26} any JSON POST shaped like chat messages (private gateways)")
+        sys.exit(0)
 
     # Default: audit / ci. Backfill legacy top-level flags into the audit namespace.
     audit_args = argparse.Namespace(

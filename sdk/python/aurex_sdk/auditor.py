@@ -162,6 +162,7 @@ class AurexConfig:
         redis_client: Optional[Any] = None,
         cache_ttl: str = "5m",
         strict_provider_drift: Optional[bool] = None,
+        universal_transport: Optional[bool] = None,
     ):
         self.api_key = api_key or os.getenv("AUREX_API_KEY")
         self.project = project
@@ -202,6 +203,12 @@ class AurexConfig:
         self.resilience = resilience or {}
         self.enable_loop_guard = enable_loop_guard
         self.enable_compression = enable_compression
+        # Universal transport guard (any provider via raw HTTP). Opt-in: config flag or AUREX_UNIVERSAL=1.
+        self.universal_transport = (
+            os.getenv("AUREX_UNIVERSAL", "0") in ("1", "true", "True")
+            if universal_transport is None
+            else bool(universal_transport)
+        )
         self.redis_url = redis_url or os.getenv("AUREX_REDIS_URL")
         self.redis_client = redis_client
         self.cache_ttl = cache_ttl or os.getenv("AUREX_CACHE_TTL", "5m")
@@ -355,6 +362,12 @@ class AurexAuditor:
             if cls._instance is not None and getattr(cls._instance, "_initialized", False):
                 cls._instance.shutdown()
             cls._instance = None
+        try:
+            from aurex_sdk.transport import unpatch_universal_transport
+
+            unpatch_universal_transport()
+        except Exception:
+            pass
 
     def _register_fork_handler(self) -> None:
         try:
@@ -678,6 +691,17 @@ class AurexAuditor:
                     span.set_attribute("llm.input_tokens", input_tokens)
                     span.set_attribute("llm.output_tokens", output_tokens)
                     span.set_attribute("llm.cost", cost)
+                    # Standard OpenTelemetry GenAI names, so Datadog / Grafana / Langfuse / Arize understand the span.
+                    span.set_attribute("gen_ai.system", resolved_provider)
+                    span.set_attribute("gen_ai.request.model", model)
+                    span.set_attribute("gen_ai.usage.input_tokens", input_tokens)
+                    span.set_attribute("gen_ai.usage.output_tokens", output_tokens)
+                    span.set_attribute("aurex.cost_usd", cost)
+                    span.set_attribute("aurex.cost_type", cost_type or "inference")
+                    if outcome:
+                        span.set_attribute("aurex.outcome", outcome)
+                    if error_code:
+                        span.set_attribute("aurex.error_code", error_code)
                     if workflow_id:
                         span.set_attribute("llm.workflow_id", workflow_id)
                     if tags:
@@ -1218,6 +1242,50 @@ class AurexAuditor:
         return AurexAsyncStreamProxy(stream, acc, on_done)
 
     def pre_call_check(
+        self,
+        model: str,
+        prompt: Optional[str] = None,
+        system_prompt: Optional[Any] = None,
+        workflow_id: Optional[str] = None,
+        messages: Optional[List[Dict[str, Any]]] = None,
+        retry_count: Optional[int] = None,
+        tools: Optional[Any] = None,
+        response_format: Optional[Any] = None,
+        tenant_id: Optional[str] = None,
+    ) -> AurexDecision:
+        """Stage 1 + 2 checks. Any block (returned or raised) is also written to the ledger as a zero-cost guard event."""
+        try:
+            decision = self._pre_call_check_impl(
+                model=model, prompt=prompt, system_prompt=system_prompt, workflow_id=workflow_id,
+                messages=messages, retry_count=retry_count, tools=tools,
+                response_format=response_format, tenant_id=tenant_id,
+            )
+        except (AurexBlocked, AurexBudgetExceeded) as exc:
+            self._record_guard_event(model, workflow_id, tenant_id, type(exc).__name__, str(exc))
+            raise
+        if decision is not None and decision.action == "block":
+            self._record_guard_event(model, workflow_id, tenant_id, "blocked", decision.reason)
+        return decision
+
+    def _record_guard_event(
+        self, model: str, workflow_id: Optional[str], tenant_id: Optional[str], kind: str, reason: str
+    ) -> None:
+        """Audit trail: WHICH guardrail stopped WHICH call and WHY. Stores no prompt text, only a reason code."""
+        try:
+            wf = resolve_workflow_id(workflow_id, aurex_context.get())
+            self.log_event(
+                model="aurex-guard",
+                workflow_id=wf,
+                outcome="blocked",
+                cost_type="guard_block",
+                error_code=kind,
+                tags={"tenant_id": tenant_id} if tenant_id else None,
+                extra_metadata={"blocked_model": model, "reason": (reason or "")[:300]},
+            )
+        except Exception:
+            pass
+
+    def _pre_call_check_impl(
         self,
         model: str,
         prompt: Optional[str] = None,
@@ -1845,6 +1913,13 @@ class AurexAuditor:
         self.patch_google()
         self.patch_ollama()
         self.patch_huggingface()
+        if getattr(self.config, "universal_transport", False):
+            self.patch_universal()
+
+    def patch_universal(self):
+        """Guard ANY provider (raw REST, community wrappers, private gateways) at the HTTP layer."""
+        from aurex_sdk.transport import patch_universal_transport
+        return patch_universal_transport(self)
 
     def instrument(self, *targets: Any):
         """Explicitly instrument imported provider SDK classes, modules, or client instances."""

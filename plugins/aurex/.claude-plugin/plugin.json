@@ -1,0 +1,10 @@
+{
+  "name": "aurex",
+  "version": "0.6.0",
+  "description": "Pre-flight cost checks and 2-line integration for LLM code, powered by aurex-sdk",
+  "author": { "name": "Bhavishya Pandit, Aakriti Aggarwal" },
+  "homepage": "https://bhav09.github.io/aurex-sdk/",
+  "repository": "https://github.com/bhav09/aurex-sdk",
+  "license": "MIT",
+  "keywords": ["llm", "finops", "guardrails", "agents"]
+}

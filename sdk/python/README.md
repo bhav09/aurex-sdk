@@ -69,6 +69,13 @@ aurex ci --ledger .aurex/ledger.jsonl --baseline main_ledger.jsonl --github-comm
 
 *(Zero-code option: run `aurex install-hook` once, then start your app with `AUREX_ENABLED=1`.)*
 
+## Any Provider, Plus Pre-Flight Tools (v0.6)
+
+- **Any provider:** `AurexConfig(universal_transport=True)` (or `AUREX_UNIVERSAL=1`) guards raw `httpx` and `requests` calls to any LLM API, including private gateways. Formats come from a data file, so a new provider needs no code. `aurex dialects` lists them. Add your own with `AUREX_DIALECTS_FILE`.
+- **Check code before you ship:** `aurex lint .` finds cache-breaking system prompts, endless retry loops, and missing `max_tokens`.
+- **Audit trail:** `aurex compliance --ledger .aurex/ledger.jsonl` prints spend, guard blocks, and a tamper-evident hash chain. No prompt text is ever stored.
+- **PR comments:** use the GitHub Action `bhav09/aurex-sdk@main` (see the main README).
+
 ## Tested on Real Open-Source Agent Benchmarks (`8.4` – `8.9 / 10`)
 
 Verified across **terminal-bench (`8.9/10`, `0.08 ms` `p50`)**, **tau-bench (`8.8/10`)**, **OpenHands (`8.7/10`)**, **SWE-agent (`8.6/10`)**, **BrowserGym (`8.4/10`)**, and **LangGraph** across **Claude**, **GPT**, **Gemini**, **NVIDIA NIM**, **LiteLLM**, and local **Ollama** (**Llama**)—allowing multi-step file/bash exploration when arguments progress while halting stuck `(tool + args)` loops, clamping `extra_body.reasoning_budget`, and blocking `>200k` context cliffs pre-call.

@@ -44,7 +44,7 @@ Dashboards only show you yesterday's token spike after the money is spent, and p
   </picture>
 </p>
 
-Aurex hooks into your existing OpenAI, Anthropic, Google Gemini, Groq, Together, LiteLLM, Hugging Face, and Ollama clients with zero code rewrites across three stages:
+Aurex hooks into your existing OpenAI, Anthropic, Google Gemini, Groq, Together, LiteLLM, Hugging Face, and Ollama clients with zero code rewrites (and any other provider through the [universal transport](#works-with-any-ai-provider)) across three stages:
 
 1. **Before the Call (Prefix & `200k` Cliff Shield):** Keeps prompt caches warm by sorting JSON keys deterministically, pinpoints the exact character index breaking your cache, flags `>5 min` idle cache-expiry gaps, and warns before crossing the `200k` 2x price cliff.
 2. **During the Call (Live Spend & Loop Circuit Breaker):** Enforces per-session and per-minute dollar caps (shared across pods via optional Redis), clamps hidden thinking budgets, logs aborted streams, stops duplicate retries, and raises `AurexBlocked` when an agent loops.
@@ -129,11 +129,95 @@ aurex audit
 aurex ci --ledger .aurex/ledger.jsonl --baseline main_ledger.jsonl --github-comment --fail-on-regression
 ```
 
+## Works With Any AI Provider
+
+Aurex does not need a special wrapper per provider. There are two ways in, and you can use both:
+
+| Your situation | What to do | Why it works |
+| --- | --- | --- |
+| You use an official client (OpenAI, Anthropic, Google, LiteLLM, Ollama, Hugging Face) | `patch_all(auditor)` | Aurex patches the client you already have. |
+| You use raw HTTP, a community wrapper, or a private company gateway | `AurexConfig(universal_transport=True)` (or `AUREX_UNIVERSAL=1`) | Aurex watches outgoing HTTP, recognises the request shape, and guards it. |
+
+```python
+auditor = AurexAuditor(AurexConfig(universal_transport=True, enable_loop_guard=True,
+                                   budget_guard={"max_cost_per_session": 1.50, "on_budget_exceeded": "throw"}))
+patch_all(auditor)   # now Groq, OpenRouter, NVIDIA NIM, watsonx, Bedrock, vLLM, your own gateway... all guarded
+```
+
+```typescript
+const auditor = AurexAuditor.getInstance({ universalTransport: true, enableLoopGuard: true });
+await auditor.patchAll();   // wraps global fetch
+```
+
+- **How does it know the provider's format?** A small data file, [`dialects.json`](./sdk/python/aurex_sdk/dialects.json), says where the model, messages, tools and token counts sit for each API family (OpenAI-style, Anthropic, Gemini, Bedrock, Ollama). Anything that looks like chat messages is handled automatically.
+- **A provider with an odd format?** Add one JSON entry and set `AUREX_DIALECTS_FILE`. No code. Your coding agent can do it with [`NEW_DIALECT_AGENT_INSTRUCTIONS.md`](./NEW_DIALECT_AGENT_INSTRUCTIONS.md). Run `aurex dialects` to list what is built in.
+- **Is anything counted twice?** No. Calls from SDKs Aurex already patches are skipped by the transport.
+- **Safe by design:** if Aurex cannot read a request, it lets it through. Only a real block (`AurexBlocked`) can stop a call.
+
+## Check Your Code Before You Ship (for people and coding agents)
+
+```bash
+aurex lint .
+```
+
+It reads your Python, TypeScript and JavaScript and points at four cost mistakes, each with a one-line fix:
+
+| Rule | Mistake | Fix |
+| --- | --- | --- |
+| `AUREX001` | A time, uuid or random value inside a system prompt (breaks the cache every call) | Keep the system prompt fixed. Put the changing value at the end of the last user message. |
+| `AUREX002` | `while True` retry loop around a model call with no limit | Add a max attempts number and turn on `enable_loop_guard`. |
+| `AUREX003` | Model call with no `max_tokens` | Pass an output cap. |
+| `AUREX004` | Code calls a model but Aurex is not set up | Add the two-line setup above. |
+
+**For Claude Code, Cursor, Codex and Antigravity:** this repo ships an agent plugin ([`.claude-plugin/marketplace.json`](./.claude-plugin/marketplace.json) and [`plugins/aurex`](./plugins/aurex/skills/aurex-preflight/SKILL.md)). It tells your coding agent to run `aurex lint .` while it writes LLM code and to add Aurex in two lines. You can also just point any agent at [`llms.txt`](./llms.txt).
+
+## Get an AI Cost Report on Every Pull Request
+
+Add this file as `.github/workflows/aurex.yml`:
+
+```yaml
+name: Aurex
+on: pull_request
+permissions:
+  contents: read
+  pull-requests: write
+jobs:
+  aurex:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: bhav09/aurex-sdk@main
+        with:
+          paths: "src"                          # folders to lint
+          ledger: ".aurex/ledger.jsonl"         # optional: written by your tests or evals
+          baseline: ".aurex/baseline.jsonl"     # optional: ledger from main, to show cost change
+          mode: warn                            # warn = comment only, block = fail the check
+```
+
+The bot posts one comment (and updates it on every push) with the lint results, the cost-per-task change against your baseline, and the audit trail.
+
+## Audit Trail & Compliance
+
+Aurex keeps prompts and replies on your servers and stores only SHA-256 hashes. Every time a guardrail stops a call, it writes a zero-cost "guard event" (reason code only, never prompt text).
+
+```bash
+aurex compliance --ledger .aurex/ledger.jsonl --out aurex-report.json
+aurex compliance --ledger .aurex/ledger.jsonl --verify-chain <saved chain_head>   # proves nobody edited the log
+```
+
+Read [`COMPLIANCE.md`](./COMPLIANCE.md) for what this does and does not cover (Aurex is evidence and controls, not a certification) and [`SECURITY.md`](./SECURITY.md) to report a problem.
+
+## Send Aurex Signals to Your Existing Dashboards
+
+Set `AurexConfig(otel_export=True)` (Python) and install `pip install "aurex-sdk[otel]"`. Each call becomes an OpenTelemetry span named `llm_call` with the standard `gen_ai.system`, `gen_ai.request.model`, `gen_ai.usage.input_tokens` and `gen_ai.usage.output_tokens`, plus `aurex.cost_usd`, `aurex.cost_type`, `aurex.outcome` and `aurex.error_code`. Datadog, Grafana, Langfuse and Arize can read it with no changes.
+
 ## Real-World Testing & Open-Source Agent Benchmarks
 
 Aurex has been benchmarked end-to-end across **six open-source agent frameworks** (**OpenHands**, **BrowserGym**, **tau-bench**, **terminal-bench**, **SWE-agent**, and **LangGraph**) spanning **Claude**, **GPT**, **Gemini**, **NVIDIA NIM (`Nemotron`)**, **LiteLLM**, and local **Ollama (`Llama`)**, plus **110+ automated Python, Node.js, and Backend tests**:
 
 ### Cross-Benchmark Evaluation Summary
+
+*(Full write-up: [Agent Waste Scorecards](./docs/agent-waste-scorecards.md).)*
 
 | Benchmark | Agent Archetype | Score | Hot-Path `p50` | Key Real-World Waste Caught & Prevented |
 | :--- | :--- | :---: | :---: | :--- |

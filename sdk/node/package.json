@@ -1,12 +1,18 @@
 {
   "name": "aurex-sdk",
-  "version": "0.5.5",
+  "version": "0.6.0",
   "author": "Bhavishya Pandit & Aakriti Aggarwal",
   "contributors": [
-    { "name": "Bhavishya Pandit", "url": "https://github.com/bhav09" },
-    { "name": "Aakriti Aggarwal", "url": "https://github.com/aakriti1318" }
+    {
+      "name": "Bhavishya Pandit",
+      "url": "https://github.com/bhav09"
+    },
+    {
+      "name": "Aakriti Aggarwal",
+      "url": "https://github.com/aakriti1318"
+    }
   ],
-  "description": "Aurex AI FinOps SDK — local-first LLM cost shield, circuit breaker, and outcome gate.",
+  "description": "Aurex AI FinOps SDK \u2014 local-first LLM cost shield, circuit breaker, and outcome gate.",
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
   "bin": {
@@ -28,21 +34,37 @@
     "src"
   ],
   "scripts": {
-    "build": "tsc",
+    "build": "node scripts/sync-dialects.mjs && tsc",
     "test": "vitest run",
-    "prepublishOnly": "npm run build"
+    "prepublishOnly": "npm run build",
+    "sync-dialects": "node scripts/sync-dialects.mjs",
+    "pretest": "node scripts/sync-dialects.mjs"
   },
   "dependencies": {
     "js-tiktoken": "^1.0.12"
   },
   "peerDependenciesMeta": {
-    "@anthropic-ai/sdk": { "optional": true },
-    "litellm": { "optional": true },
-    "@google/genai": { "optional": true },
-    "ollama": { "optional": true },
-    "@huggingface/inference": { "optional": true },
-    "ioredis": { "optional": true },
-    "@opentelemetry/api": { "optional": true }
+    "@anthropic-ai/sdk": {
+      "optional": true
+    },
+    "litellm": {
+      "optional": true
+    },
+    "@google/genai": {
+      "optional": true
+    },
+    "ollama": {
+      "optional": true
+    },
+    "@huggingface/inference": {
+      "optional": true
+    },
+    "ioredis": {
+      "optional": true
+    },
+    "@opentelemetry/api": {
+      "optional": true
+    }
   },
   "engines": {
     "node": ">=18"

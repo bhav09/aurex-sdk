@@ -70,6 +70,12 @@ npx aurex ci --ledger=.aurex/ledger.jsonl --baseline=main_ledger.jsonl --github-
 
 *(Zero-code option: run `npx aurex install-hook` and `source .env.aurex`.)*
 
+## Any Provider, Plus Pre-Flight Tools (v0.6)
+
+- **Any provider:** set `universalTransport: true` (or `AUREX_UNIVERSAL=1`). Aurex wraps global `fetch`, so raw HTTP calls to any LLM API, including private gateways, are guarded. Formats come from a shared data file, so a new provider needs no code. Add your own with `registerDialect({...})`.
+- **Check code before you ship, and audit evidence:** install the Python CLI once (`pip install aurex-sdk`) and run `aurex lint .` (it also scans TypeScript and JavaScript) and `aurex compliance --ledger .aurex/ledger.jsonl`.
+- **PR comments:** use the GitHub Action `bhav09/aurex-sdk@main` (see the main README).
+
 ## Production Tips
 
 - **Keep system prompts static:** Move per-request dates or IDs to the end of the user message, and set `maxContextTokens: 195000` on Claude and Gemini workflows.

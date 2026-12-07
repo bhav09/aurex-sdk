@@ -228,6 +228,24 @@ auditor.mark_success(wf)
 auditor.flush()
 ```
 
+### Any Provider, Lint, PR Bot & Audit Trail (v0.6)
+
+**Any provider (no new wrapper):** official clients work with `patch_all(auditor)`. For raw HTTP, community wrappers or a private company gateway, add one setting and Aurex guards every call, whatever the provider:
+
+```python
+AurexConfig(universal_transport=True)   # or env AUREX_UNIVERSAL=1   (Node: universalTransport: true)
+```
+
+Provider formats live in one data file ([`dialects.json`](../sdk/python/aurex_sdk/dialects.json)). A provider with an odd format is one JSON entry: see [`NEW_DIALECT_AGENT_INSTRUCTIONS.md`](../NEW_DIALECT_AGENT_INSTRUCTIONS.md). `aurex dialects` lists what is built in.
+
+**Lint your code (people and coding agents):** `aurex lint .` finds a changing value in a system prompt (`AUREX001`), an endless retry loop (`AUREX002`), a model call with no `max_tokens` (`AUREX003`), and a codebase with no Aurex set up (`AUREX004`). Each finding has a one-line fix. The agent plugin is in [`plugins/aurex`](../plugins/aurex/skills/aurex-preflight/SKILL.md).
+
+**Comment on every Pull Request:** use the GitHub Action `bhav09/aurex-sdk@main` (see the main [README](../README.md) for the 12-line workflow file).
+
+**Audit trail:** `aurex compliance --ledger .aurex/ledger.jsonl` shows spend, guardrail blocks (reason codes only), a raw-text check, and a tamper-evident hash chain. Read [COMPLIANCE.md](../COMPLIANCE.md) and [SECURITY.md](../SECURITY.md).
+
+**Scorecards:** see [Agent Waste Scorecards](./agent-waste-scorecards.md) for what Aurex found in popular open-source agents.
+
 ### Integrate in 30 Seconds Using `llms.txt` with AI Coding Assistants
 
 Point **Claude Code**, **Cursor**, **Antigravity**, **GitHub Copilot**, **Windsurf**, or **Codex** at [`llms.txt`](https://raw.githubusercontent.com/bhav09/aurex-sdk/main/llms.txt) so it wires Aurex into your existing codebase without rewriting client calls:

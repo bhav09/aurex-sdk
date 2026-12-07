@@ -79,11 +79,41 @@ auditor.instrument(OpenAI, Anthropic);
 - **Exceptions:** `AurexBlocked` (pre-call budget/loop/policy block), `AurexBudgetExceeded` (post-call budget breach), `AurexResilienceExhausted` (all retries/fallbacks failed), `AurexProviderDriftError` (raised when `strict_provider_drift=True` or `AUREX_STRICT_DRIFT=1` detects an incompatible upstream SDK layout change).
 - **Health check:** `auditor.get_health()` (Python) / `auditor.getHealth()` (Node.js) returns `status`, `events_logged`/`eventsLogged`, `patch_status`/`patchStatus`, and `drift_warnings`/`driftWarnings`.
 - **CLI & CI:**
+  - `aurex lint .` (pre-flight code check), `aurex compliance` (audit report), `aurex dialects` (list provider formats)
   - `aurex audit`
   - `aurex ci --ledger .aurex/ledger.jsonl --baseline main_ledger.jsonl --github-comment --fail-on-regression`
   - `aurex install-hook` (zero-code Python `.pth` / Node `--import` hook; activate with `AUREX_ENABLED=1`)
 
-## 6. Documentation Routes
+## 6. Any Provider, Private Gateways & Raw HTTP (v0.6)
+
+- **Official clients** (OpenAI, Anthropic, Google, LiteLLM, Ollama, Hugging Face): `patch_all(auditor)` is enough.
+- **Raw HTTP, community wrappers, private gateways, any OpenAI-compatible host** (Groq, OpenRouter, NVIDIA NIM, watsonx, Together, Fireworks, vLLM, Bedrock Converse): turn on the universal transport.
+  - Python: `AurexConfig(universal_transport=True)` or env `AUREX_UNIVERSAL=1`. It hooks `httpx` and `requests`.
+  - Node: `universalTransport: true` or env `AUREX_UNIVERSAL=1`. It wraps global `fetch`.
+  - Calls from SDKs Aurex already patches are skipped, so nothing is counted twice. It fails open.
+- **A provider with an odd JSON shape:** add one JSON entry (no code). Set `AUREX_DIALECTS_FILE=/path/my_dialects.json`. Full steps: `NEW_DIALECT_AGENT_INSTRUCTIONS.md`. List built-ins with `aurex dialects`.
+- Streaming replies through the transport are read from `data: {...}` lines.
+
+## 7. Pre-Flight Lint for Coding Agents (v0.6)
+
+Run `aurex lint .` after writing or editing any code that calls a model. Fix every finding, then run it again.
+
+- `AUREX001` changing value (time, uuid, random) in a system prompt: keep the system prompt fixed, put the value at the END of the last user message.
+- `AUREX002` endless `while True` retry loop around a model call: add a max attempts number, set `enable_loop_guard=True`.
+- `AUREX003` model call without `max_tokens`: pass an output cap.
+- `AUREX004` model calls but Aurex not set up: add the two-line setup from section 2 or 3.
+
+Use `aurex lint . --json` for machine-readable output and `--fail-on-findings` to fail CI. Claude Code plugin: `.claude-plugin/marketplace.json` -> `plugins/aurex/skills/aurex-preflight/SKILL.md`.
+
+## 8. CI, Audit Trail & Compliance (v0.6)
+
+- **PR comment bot:** `uses: bhav09/aurex-sdk@main` (root `action.yml`). Inputs: `paths`, `ledger`, `baseline`, `mode` (`warn` | `block`), `max-regression-pct`. Needs `pull-requests: write`.
+- **Audit report:** `aurex compliance --ledger .aurex/ledger.jsonl --out report.json`. Shows spend, guard blocks (reason codes only), a raw-text check, and a SHA-256 `chain_head`. Verify later with `--verify-chain <head>`. Exit code 2 means raw text was found.
+- **Guard events:** every block is written to the ledger as `cost_type="guard_block"` with no prompt text.
+- **OpenTelemetry:** with `otel_export=True` each call is an `llm_call` span using `gen_ai.system`, `gen_ai.request.model`, `gen_ai.usage.input_tokens`, `gen_ai.usage.output_tokens`, `aurex.cost_usd`, `aurex.cost_type`, `aurex.outcome`, `aurex.error_code`.
+- Docs: `COMPLIANCE.md` (what is and is not covered), `SECURITY.md` (reporting, supply chain).
+
+## 9. Documentation Routes
 
 - `/docs` — 3-stage pipeline overview & 60-second quickstart
 - `/docs/installation` — Python & Node installation, serverless flush, and zero-code hook

@@ -1,0 +1,19 @@
+{
+  "name": "aurex",
+  "owner": { "name": "Bhavishya Pandit, Aakriti Aggarwal" },
+  "metadata": {
+    "description": "Agent skills that stop AI token waste while your coding agent writes LLM code"
+  },
+  "plugins": [
+    {
+      "name": "aurex",
+      "source": "./plugins/aurex",
+      "description": "Run Aurex pre-flight checks on LLM code and add Aurex to any codebase in 2 lines",
+      "homepage": "https://bhav09.github.io/aurex-sdk/",
+      "repository": "https://github.com/bhav09/aurex-sdk",
+      "license": "MIT",
+      "keywords": ["llm", "finops", "guardrails", "prompt-cache", "agents", "cost"],
+      "category": "productivity"
+    }
+  ]
+}

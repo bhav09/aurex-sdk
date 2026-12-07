@@ -1,0 +1,67 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  python:
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+        python: ["3.10", "3.12", "3.13"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - name: Install
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e "sdk/python[openai,anthropic,google,ollama,redis,otel]" pytest pytest-asyncio fakeredis opentelemetry-sdk pydantic httpx requests
+      - name: Test (unit, transport, lint, compliance)
+        working-directory: sdk/python
+        env:
+          AUREX_STRICT_DRIFT: "1"
+          PYTHONPATH: tests
+        run: python -m pytest tests/test_01_pricing_and_tokenizers.py tests/test_02_stage1_shield_real_payloads.py tests/test_03_stage2_breaker_concurrency_and_streams.py tests/test_04_stage3_outcomes_resilience_cli_hook.py tests/test_07_universal_transport.py tests/test_08_lint_and_compliance.py -q
+
+  node:
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+        node: ["18", "20", "22"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node }}
+      - name: Build and test
+        working-directory: sdk/node
+        env:
+          AUREX_STRICT_DRIFT: "1"
+        run: |
+          npm ci
+          npm run build
+          npm test
+
+  catalogs-in-sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - name: Node dialect catalog matches the Python one
+        working-directory: sdk/node
+        run: |
+          node scripts/sync-dialects.mjs
+          git diff --exit-code src/dialects_catalog.ts

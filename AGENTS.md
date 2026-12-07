@@ -45,10 +45,20 @@ Use this guide whenever integrating `aurex-sdk` into a user's Python or Node.js/
 2. Scope concurrent requests using `aurexContext.run({ workflowId, tenantId }, async () => { ... })` or pass `workflowId` on call params.
 3. Call `auditor.markSuccess(workflowId)` on task completion and `await auditor.flushAndWait()` before serverless exit.
 
+### Before you finish any task that touches LLM calls
+
+1. Run `aurex lint .` and fix every finding (cache-breaking system prompts, endless retries, missing `max_tokens`, Aurex not set up).
+2. Official client (OpenAI, Anthropic, Google, LiteLLM, Ollama, Hugging Face)? `patch_all(auditor)` is enough.
+3. Raw HTTP, a community wrapper, or a private gateway? Add `universal_transport=True` (Python) or `universalTransport: true` (Node) to the config. Do not write a per-provider wrapper.
+4. A provider with an unusual JSON shape? Add a dialect entry (data only). Follow `NEW_DIALECT_AGENT_INSTRUCTIONS.md`.
+5. Need audit evidence? `aurex compliance --ledger .aurex/ledger.jsonl`.
+
 ## 2. Invariants & Anti-Hallucination Rules
 
 - **Never invent non-existent APIs:** There is NO `AurexCompressor`, NO ONNX/LLMLingua dependency, and NO MCP server wrapper.
 - **Cache-safe prompt edits:** Never prepend dynamic timestamps, UUIDs, or runtime hints at `messages[0]` or `system`. Place dynamic context at the **tail** of the last user message so provider prefix caches remain warm.
 - **Multi-worker state:** In Gunicorn, Uvicorn `--workers > 1`, Celery, or Kubernetes, set `AUREX_REDIS_URL=redis://...` so `RedisStateStore` shares session/minute spend across workers.
 - **Testing:** Call `AurexAuditor.reset()` in test `beforeEach` / `autouse` fixtures. Set `AUREX_STRICT_DRIFT=1` in CI to catch breaking upstream provider SDK changes via `AurexProviderDriftError`.
+- **One catalog, two SDKs:** `sdk/python/aurex_sdk/dialects.json` is the only source for provider formats. After editing it run `cd sdk/node && npm run sync-dialects` (the Node build also does this). Never hand-edit `sdk/node/src/dialects_catalog.ts`.
+- **Transport rule:** the universal transport must fail open, skip calls from SDKs that Aurex already patches, and never log prompt text.
 - **Repository verification command:** Run `bash .agent/skills/aurex-smoke-test/scripts/run_smoke.sh` from the repo root to verify Python SDK + Full-Stack E2E, Node.js `tsc` + `vitest` + smoke tests, and Backend unit tests.
