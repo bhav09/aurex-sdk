@@ -17,7 +17,7 @@ class Settings(BaseSettings):
     
     # Security Configuration
     allowed_origins: str = Field(
-        default="http://localhost:3000,http://localhost:3001,http://127.0.0.1:3000,http://127.0.0.1:3001,https://heyaurex.com,https://www.heyaurex.com"
+        default="http://localhost:3000,http://localhost:3001,http://localhost:3002,http://127.0.0.1:3000,http://127.0.0.1:3001,http://127.0.0.1:3002,https://heyaurex.com,https://www.heyaurex.com"
     )
     jwt_secret: str = Field(default="dev-secret-key-change-in-prod")
     jwt_algorithm: str = Field(default="HS256")

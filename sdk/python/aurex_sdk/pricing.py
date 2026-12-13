@@ -206,6 +206,7 @@ def normalize_model_name(m: str) -> str:
         m = ft_match.group(1)
     m = m.split(":")[0]
     m = m.split("/")[-1]
+    m = re.sub(r"^(?:(?:us|eu|ap|global)\.)?(?:anthropic|amazon|meta|mistral|cohere|ai21|deepseek)\.", "", m)
     m = re.sub(r"-\d{8}$", "", m)
     return re.sub(r"[\s_]+", "-", m)
 

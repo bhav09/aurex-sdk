@@ -213,6 +213,7 @@ export function normalizeModelName(m: string): string {
   model = model.split(":")[0];
   const parts = model.split("/");
   model = parts[parts.length - 1];
+  model = model.replace(/^(?:(?:us|eu|ap|global)\.)?(?:anthropic|amazon|meta|mistral|cohere|ai21|deepseek)\./, "");
   model = model.replace(/-\d{8}$/, "");
   return model.replace(/[\s_]+/g, "-");
 }
